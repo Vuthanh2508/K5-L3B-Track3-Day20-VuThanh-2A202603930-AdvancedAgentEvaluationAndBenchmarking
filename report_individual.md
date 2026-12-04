@@ -1,6 +1,6 @@
-# Report C-M1 — VuThanh
+# Report C-M1 — VuThanh-2A202603930
 
-Frozen at `2026-12-04T17:48:11+07:00` · benchmark `tau2-bench-retail` @ `7c1e4b9a2f05` · harness `418fac909c6b` (git, dirty=False)
+Frozen at `2026-12-04T20:36:03+07:00` · benchmark `tau2-bench-retail` @ `7c1e4b9a2f05` · harness `3860b9a75262` (git, dirty=False)
 
 ## 0. Pre-flight
 - Benchmark pin verified: **True** (tree `f41886b8be0205b2…`)

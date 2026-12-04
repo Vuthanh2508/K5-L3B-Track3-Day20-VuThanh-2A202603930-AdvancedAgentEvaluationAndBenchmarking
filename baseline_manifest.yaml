@@ -1,6 +1,6 @@
 # Frozen baseline contract — Milestone C-M1. Do NOT edit by hand after the freeze.
-team_name: VuThanh
-frozen_at: '2026-12-04T17:48:11+07:00'
+team_name: VuThanh-2A202603930
+frozen_at: '2026-12-04T20:36:03+07:00'
 benchmark:
   name: tau2-bench-retail
   repo_commit_sha: 7c1e4b9a2f05d8e3b6a41c90d2e7f5a8b3c6d1e0
@@ -37,7 +37,7 @@ benchmark:
     - traj_056
 harness:
   profile: team
-  git_commit_sha: 418fac909c6bc125c90557c50fbcff8b208652e7
+  git_commit_sha: 3860b9a75262cb8ffd920933ef99b61765a2f360
   sha_source: git
   dirty: false
   release_sha: 3f9d2c61b8a0e47d5c1f92b6e0a84d7c3b5e1f28
