@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
-from datetime import datetime
+from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
@@ -168,8 +168,68 @@ def verify_pilot(out_dir: str | Path, expected_tasks: int = 3) -> list[str]:
         (report the offending task_id/trial/attempt);
       * no record ended with an environment problem: status 'error' or termination_reason 'infra_error'.
     """
-    # TODO(Pre-flight 3 – pilot check): implement the pilot checks listed in the docstring
-    raise NotImplementedError("TODO(Pre-flight 3 – pilot check)")
+    results_path = Path(out_dir) / "results.jsonl"
+    if not results_path.is_file():
+        return ["missing results.jsonl"]
+
+    try:
+        records = read_jsonl(results_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"cannot read results.jsonl: {exc}"]
+
+    problems = []
+    task_ids = set()
+    clean_hash = fresh_db_hash()
+    for index, record in enumerate(records, start=1):
+        if not isinstance(record, dict):
+            problems.append(f"record {index} is not a JSON object")
+            continue
+
+        task_id = record.get("task_id")
+        if isinstance(task_id, str):
+            task_ids.add(task_id)
+        context = (f"task_id={task_id!r}, trial={record.get('trial')!r}, "
+                   f"attempt={record.get('attempt')!r}")
+
+        for field, expected_type in PILOT_REQUIRED.items():
+            if field not in record:
+                problems.append(f"record {index} missing required field {field!r}")
+                continue
+            value = record[field]
+            valid_type = isinstance(value, expected_type) and not (
+                isinstance(value, bool) and expected_type in (int, float, (int, float)))
+            if not valid_type:
+                problems.append(f"record {index} field {field!r} has wrong type")
+
+        for field, required_keys in (
+            ("agent_tokens", ("input", "cached_input", "output")),
+            ("sim_tokens", ("input", "output")),
+        ):
+            tokens = record.get(field)
+            if not isinstance(tokens, dict):
+                continue
+            for key in required_keys:
+                if key not in tokens:
+                    problems.append(f"record {index} {field} missing {key!r}")
+                elif not isinstance(tokens[key], int) or isinstance(tokens[key], bool):
+                    problems.append(f"record {index} {field}.{key} must be an integer")
+
+        status = record.get("status")
+        if "status" in record and (
+            not isinstance(status, str) or status not in {"pass", "fail", "error"}
+        ):
+            problems.append(f"record {index} has invalid status {status!r}")
+
+        initial_hash = record.get("initial_db_hash")
+        if isinstance(initial_hash, str) and initial_hash != clean_hash:
+            problems.append(f"dirty initial DB for {context}")
+
+        if status == "error" or record.get("termination_reason") == "infra_error":
+            problems.append(f"environment problem for {context}")
+
+    if len(task_ids) != expected_tasks:
+        problems.append(f"expected exactly {expected_tasks} distinct task ids, found {len(task_ids)}")
+    return problems
 
 
 def should_fallback(health_events: list[dict], spent_usd: float, budget_usd: float,
@@ -184,5 +244,37 @@ def should_fallback(health_events: list[dict], spent_usd: float, budget_usd: flo
     Return (decision, reason) where reason is a short English sentence that mentions the longest streak in
     minutes (1 decimal) or the budget figures.
     """
-    # TODO(Pre-flight 4 – fallback rule): decide whether to switch to BFCL multi-turn
-    raise NotImplementedError("TODO(Pre-flight 4 – fallback rule)")
+    ordered_events = []
+    for event in health_events:
+        timestamp = datetime.fromisoformat(event["ts"].replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        ordered_events.append((timestamp.astimezone(timezone.utc), event["ok"]))
+    ordered_events.sort(key=lambda item: item[0])
+
+    longest_streak_min = 0.0
+    streak_start = None
+    streak_end = None
+    for timestamp, ok in ordered_events:
+        if ok:
+            if streak_start is not None:
+                duration = (streak_end - streak_start).total_seconds() / 60
+                longest_streak_min = max(longest_streak_min, duration)
+                streak_start = None
+                streak_end = None
+        else:
+            if streak_start is None:
+                streak_start = timestamp
+            streak_end = timestamp
+
+    if streak_start is not None:
+        duration = (streak_end - streak_start).total_seconds() / 60
+        longest_streak_min = max(longest_streak_min, duration)
+
+    if spent_usd > budget_usd:
+        return True, (f"Spend exceeded budget: ${spent_usd:.2f} spent versus "
+                      f"${budget_usd:.2f} budget; switch to BFCL multi-turn.")
+    if longest_streak_min > window_min:
+        return True, (f"Longest continuous simulator failure streak was {longest_streak_min:.1f} minutes, "
+                      f"over the {window_min:.1f}-minute limit; switch to BFCL multi-turn.")
+    return False, f"Longest continuous simulator failure streak was {longest_streak_min:.1f} minutes; no fallback."
